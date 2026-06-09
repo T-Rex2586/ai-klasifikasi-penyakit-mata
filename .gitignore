@@ -1,0 +1,58 @@
+# ===========================
+# Python
+# ===========================
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Environment Variables
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# VS Code
+.vscode/
+
+# ===========================
+# Dataset
+# ===========================
+dataset/
+full_df.csv
+
+# Atau jika hanya ingin mengabaikan isi folder tertentu:
+# dataset/ODIR-5K/
+# dataset/preprocessed_images/
+
+# ===========================
+# Model Files
+# ===========================
+model/*.h5
+model/*.keras
+model/*.pt
+model/*.pth
+model/*.ckpt
+model/*.onnx
+model/*.pb
+model/*.tflite
+
+# TensorFlow Checkpoints
+checkpoint
+checkpoint.*
+events.out.tfevents.*
+
+# ===========================
+# Logs
+# ===========================
+*.log
+
+# ===========================
+# OS Files
+# ===========================
+.DS_Store
+Thumbs.db

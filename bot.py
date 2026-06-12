@@ -1,11 +1,12 @@
 """
 Bot Telegram untuk Deteksi Penyakit Mata
-Menggunakan model DenseNet201 yang sudah dilatih
+Menggunakan Weighted Ensemble Model (6 arsitektur CNN)
 """
 
 import os
 import sys
 import io
+import json
 import logging
 import numpy as np
 from pathlib import Path
@@ -45,7 +46,8 @@ if not TOKEN:
     raise ValueError("❌ TELEGRAM_BOT_TOKEN tidak ditemukan di file .env!")
 
 # Konfigurasi
-MODEL_PATH = Path("model/BEST_MODEL_DenseNet201.keras")
+MODEL_DIR = Path("model")
+ENSEMBLE_CONFIG_PATH = MODEL_DIR / "best_ensemble_config.json"
 IMG_SIZE = (224, 224)
 
 # Kelas penyakit
@@ -83,24 +85,54 @@ DESC = {
 }
 
 
-def load_model():
-    """Load model"""
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"❌ Model tidak ditemukan: {MODEL_PATH}")
+def load_ensemble_config():
+    """Load konfigurasi ensemble dari JSON"""
+    if not ENSEMBLE_CONFIG_PATH.exists():
+        raise FileNotFoundError(f"❌ File konfigurasi ensemble tidak ditemukan: {ENSEMBLE_CONFIG_PATH}")
     
-    print("\n" + "="*50)
-    print("🔄 MEMUAT MODEL - HARAP TUNGGU")
-    print("⏳ Proses ini butuh 10-30 detik")
-    print("📝 Output JSON di bawah ini NORMAL - jangan khawatir!")
-    print("="*50 + "\n")
+    with open(ENSEMBLE_CONFIG_PATH, 'r') as f:
+        config = json.load(f)
     
-    model = tf.keras.models.load_model(str(MODEL_PATH), compile=False)
+    return config
+
+
+def load_ensemble_models(config):
+    """Load semua model dalam ensemble"""
+    weights = config['weights']
+    model_paths = config['model_paths']
     
-    print("\n" + "="*50)
-    print("✅ MODEL BERHASIL DIMUAT!")
-    print("="*50 + "\n")
+    print("\n" + "=" * 50)
+    print("🔄 MEMUAT ENSEMBLE MODEL - HARAP TUNGGU")
+    print(f"📦 Total model: {len(model_paths)}")
+    print("⏳ Proses ini butuh beberapa menit...")
+    print("📝 Output di bawah ini NORMAL - jangan khawatir!")
+    print("=" * 50 + "\n")
     
-    return model
+    models = {}
+    for i, (name, path) in enumerate(model_paths.items(), 1):
+        full_path = MODEL_DIR / path
+        if not full_path.exists():
+            print(f"⚠️  [{i}/{len(model_paths)}] Model {name} tidak ditemukan: {full_path}, DILEWATI")
+            continue
+        
+        print(f"🔄 [{i}/{len(model_paths)}] Memuat {name}... ", end="", flush=True)
+        model = tf.keras.models.load_model(str(full_path), compile=False)
+        models[name] = model
+        print(f"✅ (bobot: {weights[name]:.2f})")
+    
+    if not models:
+        raise RuntimeError("❌ Tidak ada model yang berhasil dimuat!")
+    
+    # Normalisasi bobot hanya untuk model yang berhasil dimuat
+    loaded_weights = {k: weights[k] for k in models.keys()}
+    total_w = sum(loaded_weights.values())
+    normalized_weights = {k: v / total_w for k, v in loaded_weights.items()}
+    
+    print("\n" + "=" * 50)
+    print(f"✅ ENSEMBLE BERHASIL DIMUAT! ({len(models)}/{len(model_paths)} model)")
+    print("=" * 50 + "\n")
+    
+    return models, normalized_weights
 
 
 def preprocess_image(image_bytes):
@@ -113,6 +145,21 @@ def preprocess_image(image_bytes):
     img_array = np.expand_dims(img_array, axis=0)
     
     return img_array
+
+
+def ensemble_predict(img_array):
+    """Prediksi menggunakan weighted ensemble"""
+    weighted_preds = []
+    
+    for name, model in ensemble_models.items():
+        raw_pred = model.predict(img_array, verbose=0)
+        weighted_pred = raw_pred * ensemble_weights[name]
+        weighted_preds.append(weighted_pred)
+    
+    # Jumlahkan prediksi berbobot
+    final_probs = np.sum(weighted_preds, axis=0)
+    
+    return final_probs
 
 
 def format_result(predictions):
@@ -190,15 +237,32 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def info_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handler /info"""
+    # Buat daftar model & bobot
+    model_list = "\n".join(
+        f"  • {name}: {weight:.0%}"
+        for name, weight in ensemble_weights.items()
+    )
+    
+    metrics = ensemble_config.get('metrics', {})
+    acc = metrics.get('accuracy', 0) * 100
+    f1 = metrics.get('f1_score', 0) * 100
+    auc = metrics.get('auc_roc', 0) * 100
+    
     msg = (
         "🧠 <b>INFORMASI MODEL</b>\n\n"
-        "📊 Arsitektur: <b>DenseNet201</b>\n"
+        f"📊 Arsitektur: <b>Weighted Ensemble ({len(ensemble_models)} model)</b>\n"
         "📁 Dataset: <b>ODIR-5K</b>\n"
         "🏷️ Jumlah Kelas: <b>8</b>\n"
         "📐 Input Size: <b>224×224</b>\n\n"
-        "DenseNet201 adalah arsitektur CNN dengan 201 layer "
-        "yang menghubungkan setiap layer ke semua layer sebelumnya, "
-        "meningkatkan aliran informasi dan akurasi deteksi.\n\n"
+        "🏗️ <b>Model dalam Ensemble:</b>\n"
+        f"{model_list}\n\n"
+        "📈 <b>Performa Ensemble:</b>\n"
+        f"  • Accuracy: <b>{acc:.1f}%</b>\n"
+        f"  • F1 Score: <b>{f1:.1f}%</b>\n"
+        f"  • AUC-ROC: <b>{auc:.1f}%</b>\n\n"
+        "Weighted Ensemble menggabungkan prediksi dari beberapa "
+        "arsitektur CNN dengan bobot optimal, menghasilkan "
+        "prediksi yang lebih akurat dan robust dibanding model tunggal.\n\n"
         "Dataset ODIR-5K berisi ribuan foto fundus mata dengan "
         "berbagai kondisi penyakit mata."
     )
@@ -208,7 +272,8 @@ async def info_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handler untuk foto"""
     msg = await update.message.reply_text(
-        "🔄 <b>Memproses gambar...</b>\n⏳ Mohon tunggu...",
+        "🔄 <b>Memproses gambar...</b>\n"
+        f"⏳ Menganalisis dengan {len(ensemble_models)} model ensemble...",
         parse_mode='HTML'
     )
     
@@ -223,9 +288,9 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         
         logger.info(f"Foto diterima: {len(image_bytes)} bytes dari user {update.effective_user.id}")
         
-        # Preprocess dan prediksi
+        # Preprocess dan prediksi ensemble
         img_array = preprocess_image(image_bytes)
-        predictions = model.predict(img_array, verbose=0)
+        predictions = ensemble_predict(img_array)
         
         # Format hasil
         result = format_result(predictions)
@@ -247,7 +312,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     if doc.mime_type and doc.mime_type.startswith('image/'):
         msg = await update.message.reply_text(
-            "🔄 <b>Memproses gambar...</b>\n⏳ Mohon tunggu...",
+            "🔄 <b>Memproses gambar...</b>\n"
+            f"⏳ Menganalisis dengan {len(ensemble_models)} model ensemble...",
             parse_mode='HTML'
         )
         
@@ -260,7 +326,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
             logger.info(f"File diterima: {doc.file_name} dari user {update.effective_user.id}")
             
             img_array = preprocess_image(image_bytes)
-            predictions = model.predict(img_array, verbose=0)
+            predictions = ensemble_predict(img_array)
             
             result = format_result(predictions)
             await msg.edit_text(result, parse_mode='HTML')
@@ -309,13 +375,14 @@ def main():
     """Main function"""
     print("=" * 50)
     print("🔬 Bot Deteksi Penyakit Mata")
-    print("   Model: DenseNet201 | Dataset: ODIR-5K")
+    print("   Model: Weighted Ensemble | Dataset: ODIR-5K")
     print("=" * 50)
     print()
     
-    # Load model
-    global model
-    model = load_model()
+    # Load ensemble config & models
+    global ensemble_config, ensemble_models, ensemble_weights
+    ensemble_config = load_ensemble_config()
+    ensemble_models, ensemble_weights = load_ensemble_models(ensemble_config)
     print()
     
     # Build aplikasi

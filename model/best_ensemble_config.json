@@ -1,0 +1,26 @@
+{
+    "type": "weighted_ensemble",
+    "weights": {
+        "EfficientNetB4": 0.2,
+        "EfficientNetV2S": 0.25,
+        "DenseNet201": 0.25,
+        "ResNet50V2": 0.15,
+        "ConvNeXtTiny": 0.1,
+        "Xception": 0.05
+    },
+    "model_paths": {
+        "EfficientNetB4": "best_model_EfficientNetB4.keras",
+        "EfficientNetV2S": "best_model_EfficientNetV2S.keras",
+        "DenseNet201": "best_model_DenseNet201.keras",
+        "ResNet50V2": "best_model_ResNet50V2.keras",
+        "ConvNeXtTiny": "best_model_ConvNeXtTiny.keras",
+        "Xception": "best_model_Xception.keras"
+    },
+    "metrics": {
+        "accuracy": 0.916815210932858,
+        "precision": 0.9570263250596116,
+        "recall": 0.8933783646566238,
+        "f1_score": 0.9218734386122529,
+        "auc_roc": 0.9893083005824951
+    }
+}
